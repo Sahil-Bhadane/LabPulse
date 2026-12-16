@@ -444,7 +444,7 @@
 
       <button id="shutterBtn" class="shutter-btn" onclick="captureToSupabase()">Shutter (Request Snapshot)</button>
       <div class="stream-link-wrap">
-        <a id="localStreamLink" class="stream-link" href="http://10.228.133.212:81/stream" target="_blank" rel="noopener">
+      <a id="localStreamLink" class="stream-link" href="http://10.178.42.212:81/stream" target="_blank" rel="noopener">
           Open Local Stream in Browser (:81/stream)
         </a>
       </div>
@@ -583,7 +583,7 @@
     const SUPABASE_URL = "https://kgsvywzndeaoknlwxpbz.supabase.co";
     const SUPABASE_KEY = "sb_publishable_lg7c-edR95eyExSomF2xTg_TXAEOF6u";
     const BUCKET_NAME = "snapshots";
-    const CAM_IP = "10.228.133.212";
+   const CAM_IP = "10.178.42.212";
     const ONLINE_WINDOW_MS = 20000;
 
     const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
