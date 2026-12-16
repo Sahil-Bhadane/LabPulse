@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>LabPulse — Smart Lab Surveillance</title>
   <link rel="manifest" href="./manifest.json" />
-<meta name="theme-color" content="#f97316" />
-<link rel="icon" type="image/png" href="./icon.png" />
-<link rel="apple-touch-icon" href="./icon.png" />
+  <meta name="theme-color" content="#f97316" />
+  <link rel="icon" type="image/png" href="./icon.png" />
+  <link rel="apple-touch-icon" href="./icon.png" />
   <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
   <style>
     :root {
@@ -245,6 +245,22 @@
       cursor: not-allowed;
     }
 
+    .stream-link-wrap {
+      margin-top: 10px;
+      text-align: center;
+    }
+
+    .stream-link {
+      color: var(--saffron);
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .stream-link:hover {
+      text-decoration: underline;
+    }
+
     .row-between {
       display: flex;
       align-items: center;
@@ -417,7 +433,7 @@
   <!-- 1. LIVE STREAM PAGE -->
   <section id="page-live" class="page active">
     <h2 class="page-title">Live Camera</h2>
-    <p class="page-sub">Auto-streams when powered • Tap shutter to upload snapshot</p>
+    <p class="page-sub">Auto-streams on local Wi-Fi • Tap shutter to request snapshot</p>
 
     <div class="card">
       <div id="streamWrap" class="stream-wrap">
@@ -426,8 +442,13 @@
         <button type="button" class="fs-btn" onclick="toggleStreamFullscreen()">Fullscreen</button>
       </div>
 
-      <button id="shutterBtn" class="shutter-btn" onclick="captureToSupabase()">Shutter (Upload Snapshot)</button>
-      <div id="shutterStatus" class="note">Uploads captured photo directly to Supabase snapshots bucket.</div>
+      <button id="shutterBtn" class="shutter-btn" onclick="captureToSupabase()">Shutter (Request Snapshot)</button>
+      <div class="stream-link-wrap">
+        <a id="localStreamLink" class="stream-link" href="http://10.228.133.212:81/stream" target="_blank" rel="noopener">
+          Open Local Stream in Browser (:81/stream)
+        </a>
+      </div>
+      <div id="shutterStatus" class="note">Sends remote shutter request via Supabase so snapshot uploads to bucket.</div>
     </div>
   </section>
 
@@ -467,7 +488,7 @@
       <div>
         <div class="label">Lights Status</div>
         <div class="big-val" id="lightsVal">OFF</div>
-        <div class="note" id="lightsSub">Cupboard relay: OFF</div>
+        <div class="note" id="lightsSub">No occupancy • Relay OFF</div>
       </div>
       <span id="lightsBadge" class="badge badge-saffron">OFF</span>
     </div>
@@ -503,7 +524,7 @@
       <div>
         <div class="label">Browser Notifications</div>
         <div class="big-val" id="notifLabel">Off</div>
-        <div class="note">Alerts on cupboard/lights or gas hazard</div>
+        <div class="note">Alerts on occupancy/lights or gas hazard</div>
       </div>
       <button class="btn-mini secondary" onclick="requestAlerts()">Enable</button>
     </div>
@@ -577,7 +598,7 @@
       document.documentElement.setAttribute("data-theme", theme);
       localStorage.setItem("labpulse_theme", theme);
       document.getElementById("themeLabel").textContent =
-        theme === "dark" ? "Dark (Black + Saffron)" : "Light (White + Saffron)";
+        theme === "dark" ? "Dark" : "Light";
     }
 
     function toggleTheme() {
@@ -688,23 +709,26 @@
       } catch (_) {}
     }
 
-    /* SHUTTER -> SUPABASE UPLOAD */
+    /* SHUTTER -> SUPABASE REMOTE TRIGGER */
     async function captureToSupabase() {
       const btn = document.getElementById("shutterBtn");
       const status = document.getElementById("shutterStatus");
       btn.disabled = true;
-      status.textContent = "Capturing & uploading to Supabase...";
+      status.textContent = "Sending shutter request to Supabase...";
 
-      try {
-        const res = await fetch(`http://${CAM_IP}/upload?t=${Date.now()}`, { cache: "no-store" });
-        const txt = await res.text();
-        status.textContent = res.ok ? "Snapshot uploaded to bucket." : txt;
-        setTimeout(loadSnapshots, 1000);
-      } catch (_) {
-        status.textContent = "No Signal — could not reach camera.";
-      } finally {
-        btn.disabled = false;
+      const { error } = await sb
+        .from("device_controls")
+        .update({ shutter_requested: true })
+        .eq("id", 1);
+
+      if (error) {
+        status.textContent = "Failed to send shutter request: " + error.message;
+      } else {
+        status.textContent = "Shutter requested — waiting for camera snapshot upload...";
+        setTimeout(loadSnapshots, 3500);
       }
+
+      btn.disabled = false;
     }
 
     /* SENSORS & SYSTEM STATUS */
@@ -754,7 +778,8 @@
       const motion = Boolean(row.motion_detected);
       const gas = row.gas_level ?? 0;
       const hazard = Boolean(row.hazard_active);
-      const lightsOn = Boolean(row.occupied); // or Boolean(row.motion_detected)
+      const lightsOn = Boolean(row.occupied);
+
       document.getElementById("occVal").textContent = occupied ? "OCCUPIED" : "VACANT";
       document.getElementById("motionSub").textContent = `PIR motion: ${motion ? "Detected" : "None"}`;
       const occBadge = document.getElementById("occBadge");
@@ -780,9 +805,9 @@
       if (activeAlert) {
         const key = `${row.id}-${lightsOn}-${hazard}`;
         const text = lightsOn && hazard
-          ? "Cupboard lights ON and gas hazard active!"
+          ? "Room occupied (lights ON) and gas hazard active!"
           : lightsOn
-            ? "Cupboard opened — Lights ON & snapshot taken."
+            ? "Room occupied — Lab lights ON."
             : "Gas / smoke hazard detected!";
         alertBar.textContent = "ALERT: " + text;
         if (key !== lastAlertKey) {
@@ -894,13 +919,6 @@
     function closeImgModal() {
       document.getElementById("imgModal").classList.remove("open");
     }
-
-    sb.channel("labpulse-rt")
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "lab_sensors" }, () => {
-        loadSensors();
-        loadSnapshots();
-      })
-      .subscribe();
 
     autoConnectStream();
     loadSensors();
